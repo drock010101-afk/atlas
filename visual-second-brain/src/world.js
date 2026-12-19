@@ -1,6 +1,14 @@
 (function (global) {
   const { hexToRgb } = global.WorldEngine;
 
+  function categoryFor(categories, key) {
+    if (categories[key]) return categories[key];
+    let hash = 0;
+    for (const char of String(key || "")) hash = ((hash << 5) - hash + char.charCodeAt(0)) | 0;
+    const palette = ["#fb7185", "#22d3ee", "#c084fc", "#f97316", "#2dd4bf", "#60a5fa"];
+    return { id: key, label: key, color: palette[Math.abs(hash) % palette.length] };
+  }
+
   function buildStaticRoomMeshes() {
     const m = [];
 
@@ -391,6 +399,9 @@
         pos: [-0.8, 0.0, -0.9],
         rotY: Math.PI,
       };
+      this.orbBirthTimes = new Map();
+      this.seenOrbIds = new Set();
+      this.orbRingInitialized = false;
     }
 
     updateAvatarManual(dt, inputDir, camYaw) {
@@ -602,11 +613,25 @@
         0.9
       );
 
+      if (!this.orbRingInitialized) {
+        for (const n of nodes) {
+          this.seenOrbIds.add(n.id);
+          this.orbBirthTimes.set(n.id, time - 1.5);
+        }
+        this.orbRingInitialized = true;
+      }
+      for (let i = 0; i < nodes.length; i++) {
+        if (!this.seenOrbIds.has(nodes[i].id)) {
+          this.seenOrbIds.add(nodes[i].id);
+          this.orbBirthTimes.set(nodes[i].id, time);
+        }
+      }
+
+      const ringRadius = Math.min(12, 8 + nodes.length * 0.11);
+      const orbitSpeed = 0.035;
       for (let i = 0; i < nodes.length; i++) {
         const n = nodes[i];
-        const bobY = Math.sin(time * 1.25 + i * 0.9) * 0.12;
-        const pos = [n.pos[0], n.pos[1] + bobY, n.pos[2]];
-        const cat = categories[n.category] || categories.ideas;
+        const cat = categoryFor(categories, n.category);
         const catMatch = activeCategory === "all" || n.category === activeCategory;
         const searchMatch =
           !q ||
@@ -617,13 +642,28 @@
         const isSelected = n.id === selectedNodeId;
         const isStationLinked = nearestStation && n.stationId === nearestStation.id;
 
+        const angle = (i / Math.max(1, nodes.length)) * Math.PI * 2 + time * orbitSpeed;
+        const tilt = 0.72;
+        const bobY = Math.sin(time * 1.25 + i * 0.9) * 0.18;
+        const categoryLift = catMatch && activeCategory !== "all" ? -0.35 : 0;
+        const pos = [
+          Math.cos(angle) * ringRadius,
+          7.35 + Math.sin(angle) * 0.55 + bobY + categoryLift,
+          Math.sin(angle) * ringRadius * tilt,
+        ];
+        n.pos = [pos[0], pos[1], pos[2]];
+
         const rgb = hexToRgb(cat.color);
         const glowScale = isSelected ? 1.25 : isStationLinked ? 1.12 : highlighted ? 0.82 : 0.2;
-        const diam = n.radius * (isSelected ? 2.25 : 1.9);
+        const birthAge = time - (this.orbBirthTimes.get(n.id) ?? (time - 1.5));
+        const spawnScale = Math.min(1, birthAge < 0.8 ? 0.18 + birthAge / 0.8 * 0.82 : 1);
+        const pulse = birthAge < 0.8 ? 1 + Math.sin(birthAge * 8) * 0.12 : 1;
+        const diam = n.radius * (isSelected ? 2.25 : 1.9) * spawnScale * pulse;
 
         this.engine.drawMesh({
           geo: "sphere",
           pos,
+          rot: [time * 0.45 + i, time * 0.62 + i * 0.7, time * 0.28],
           scale: [diam, diam, diam],
           color: highlighted ? cat.color : "#293446",
           emissive: [rgb[0] * glowScale, rgb[1] * glowScale, rgb[2] * glowScale],
@@ -666,7 +706,28 @@
             other.pos[0], other.pos[1], other.pos[2], col[0], col[1], col[2], alpha
           );
         }
+      }
 
+      for (let i = 0; i < nodeVisuals.length; i++) {
+        for (let j = i + 1; j < nodeVisuals.length; j++) {
+          const a = nodeVisuals[i];
+          const b = nodeVisuals[j];
+          if (a.node.category !== b.node.category) continue;
+          const pairKey = a.node.id < b.node.id ? `${a.node.id}:${b.node.id}` : `${b.node.id}:${a.node.id}`;
+          if (drawnPairs.has(pairKey)) continue;
+          drawnPairs.add(pairKey);
+          const activeEdge = a.highlighted && b.highlighted;
+          const selectedEdge = a.isSelected || b.isSelected;
+          const alpha = selectedEdge ? 0.72 : activeEdge ? 0.28 : 0.06;
+          const col = selectedEdge ? [0.34, 0.9, 1.0] : hexToRgb(categoryFor(categories, a.node.category).color);
+          lineVerts.push(
+            a.pos[0], a.pos[1], a.pos[2], col[0], col[1], col[2], alpha,
+            b.pos[0], b.pos[1], b.pos[2], col[0], col[1], col[2], alpha
+          );
+        }
+      }
+
+      for (const nv of nodeVisuals) {
         if (nv.isSelected || (nearestStation && nv.node.stationId === nearestStation.id)) {
           const st = global.BrainData.STATIONS.find((s) => s.id === nv.node.stationId);
           if (st) {

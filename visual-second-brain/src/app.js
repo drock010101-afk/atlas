@@ -48,6 +48,7 @@
   const inspectorBadge = document.getElementById("inspector-badge");
   const inspectorTitle = document.getElementById("inspector-title");
   const inspectorMeta = document.getElementById("inspector-meta");
+  const inspectorCategory = document.getElementById("inspector-category");
   const inspectorNotes = document.getElementById("inspector-notes");
   const inspectorSaved = document.getElementById("inspector-saved");
   const inspectorSources = document.getElementById("inspector-sources");
@@ -56,6 +57,22 @@
   const btnFocusNode = document.getElementById("btn-focus-node");
   const btnCloseInspector = document.getElementById("btn-close-inspector");
   const btnBranchNode = document.getElementById("btn-branch-node");
+
+  const CUSTOM_CATEGORY_COLORS = ["#fb7185", "#22d3ee", "#c084fc", "#f97316", "#2dd4bf", "#60a5fa"];
+
+  function ensureCategory(categoryKey) {
+    if (!categoryKey) return CATEGORIES.knowledge;
+    if (CATEGORIES[categoryKey]) return CATEGORIES[categoryKey];
+    let hash = 0;
+    for (const char of String(categoryKey)) hash = ((hash << 5) - hash + char.charCodeAt(0)) | 0;
+    const category = {
+      id: categoryKey,
+      label: categoryKey.replace(/[-_]+/g, " ").replace(/\b\w/g, (char) => char.toUpperCase()),
+      color: CUSTOM_CATEGORY_COLORS[Math.abs(hash) % CUSTOM_CATEGORY_COLORS.length],
+    };
+    CATEGORIES[categoryKey] = category;
+    return category;
+  }
 
   // Modals
   const addModal = document.getElementById("add-modal");
@@ -86,6 +103,7 @@
   const engine = new Engine(canvas);
   const world = new SanctuaryWorld(engine);
   let brainState = loadBrainState();
+  for (const node of brainState.nodes || []) ensureCategory(node.category);
 
   const appState = {
     viewMode: "follow", // "follow" | "island" | "constellation" | "focus"
@@ -351,7 +369,7 @@
         labelEls.set(n.id, el);
       }
 
-      const cat = CATEGORIES[n.category] || CATEGORIES.ideas;
+      const cat = ensureCategory(n.category);
       const desiredClass =
         (n.badgeType === "orb" ? "node-orb-badge" : "node-pill") +
         (nv.isSelected ? " selected" : "") +
@@ -457,9 +475,17 @@
     appState.selectedNodeId = nodeId;
     if (flyTo) setViewMode("focus", node.pos);
 
-    const cat = CATEGORIES[node.category] || CATEGORIES.ideas;
+    const cat = ensureCategory(node.category);
     const station = STATIONS.find((s) => s.id === node.stationId);
 
+    inspectorCategory.innerHTML = "";
+    for (const optionCategory of Object.values(CATEGORIES)) {
+      const option = document.createElement("option");
+      option.value = optionCategory.id;
+      option.textContent = optionCategory.label;
+      inspectorCategory.appendChild(option);
+    }
+    inspectorCategory.value = node.category;
     inspectorBadge.textContent = cat.label;
     inspectorBadge.style.borderColor = cat.color;
     inspectorTitle.textContent = node.title;
@@ -485,7 +511,7 @@
       inspectorLinks.innerHTML = `<div class="inspector-meta">No connected thoughts yet.</div>`;
     } else {
       for (const ln of linked) {
-        const lcat = CATEGORIES[ln.category] || CATEGORIES.ideas;
+        const lcat = ensureCategory(ln.category);
         const btn = document.createElement("button");
         btn.className = "link-item";
         btn.innerHTML = `<span>${ln.icon || "✦"} ${escapeHtml(ln.title)}</span><span style="color:${lcat.color}">→</span>`;
@@ -496,6 +522,18 @@
 
     inspector.classList.remove("hidden");
   }
+
+  inspectorCategory.addEventListener("change", () => {
+    const node = brainState.nodes.find((n) => n.id === appState.selectedNodeId);
+    if (!node) return;
+    node.category = inspectorCategory.value;
+    const category = ensureCategory(node.category);
+    inspectorBadge.textContent = category.label;
+    inspectorBadge.style.borderColor = category.color;
+    inspectorSaved.textContent = "Saved category";
+    renderCategoryBar();
+    saveBrainState(brainState);
+  });
 
   // Controls & Events
   const keys = new Set();

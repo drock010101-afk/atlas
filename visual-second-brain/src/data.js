@@ -8,6 +8,18 @@
     knowledge: { id: "knowledge", label: "Knowledge Base", color: "#4ade80" },
   };
 
+  const CATEGORY_ALIASES = {
+    idea: "ideas",
+    conversation: "conversations",
+    reflection: "reflections",
+    "knowledge base": "knowledge",
+  };
+
+  function normalizeCategory(category) {
+    const key = String(category || "knowledge").trim().toLowerCase();
+    return CATEGORY_ALIASES[key] || (CATEGORIES[key] ? key : key);
+  }
+
   // Expanded whole-world stations (indoor sanctuary + outdoor floating island)
   const STATIONS = [
     {
@@ -455,6 +467,7 @@
 
   global.BrainData = {
     CATEGORIES,
+    normalizeCategory,
     STATIONS,
     WAYPOINTS,
     WAYPOINT_EDGES,
