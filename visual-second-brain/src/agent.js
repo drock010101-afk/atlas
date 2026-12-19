@@ -532,7 +532,9 @@
       this.targetStation = null;
       this.pendingTask = null;
       this.currentTask = null;
-      this.userCooldownUntil = 0;
+      this.userCooldownUntil = Date.now() + 60000;
+      this.bootCooldownUntil = Date.now() + 60000;
+      this.hasSubmittedTopic = false;
       this.taskQueue = [];
       this.actionTimer = 2.0;
       this.thought = "Ready to research real topics for you...";
@@ -549,6 +551,7 @@
     enqueueTask(promptText) {
       const clean = promptText.trim();
       if (!clean) return;
+      this.hasSubmittedTopic = true;
       this.taskQueue = this.taskQueue.filter(
         (task) => task.type !== "auto_research" &&
           task.type !== "autonomous" &&
@@ -606,7 +609,9 @@
     }
 
     triggerAutonomousAction() {
-      if (this.currentTask || this.pendingTask || this.mode === "researching" || (this.userCooldownUntil && Date.now() < this.userCooldownUntil)) {
+      if (this.currentTask || this.pendingTask || this.mode === "researching" ||
+        (this.userCooldownUntil && Date.now() < this.userCooldownUntil) ||
+        (this.bootCooldownUntil && Date.now() < this.bootCooldownUntil)) {
         return;
       }
       if (this.taskQueue.length > 0) {
@@ -638,7 +643,7 @@
           : stationId === "lounge"
           ? "Resting on the lounge sofa"
           : "Watching the waterfall to recharge";
-      } else if (needs.curiosity > 78 && Math.random() < 0.4) {
+      } else if (this.hasSubmittedTopic && needs.curiosity > 78 && Math.random() < 0.4) {
         const recentReports = this.brainState.agent.reports || [];
         const baseTopic =
           recentReports.length && Math.random() < 0.45

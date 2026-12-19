@@ -796,6 +796,14 @@
     brainState.nodes = JSON.parse(JSON.stringify(DEFAULT_NODES));
     brainState.agent = JSON.parse(JSON.stringify(DEFAULT_AGENT));
     agent.brainState = brainState;
+    agent.taskQueue = [];
+    agent.pendingTask = null;
+    agent.currentTask = null;
+    agent.mode = "idle";
+    agent.userCooldownUntil = Date.now() + 60000;
+    agent.bootCooldownUntil = Date.now() + 60000;
+    agent.hasSubmittedTopic = false;
+    agent.actionTimer = 2;
     saveBrainState(brainState);
     renderCategoryBar();
     renderJournal();
