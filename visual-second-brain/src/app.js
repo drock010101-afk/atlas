@@ -800,10 +800,14 @@
     agent.pendingTask = null;
     agent.currentTask = null;
     agent.mode = "idle";
-    agent.userCooldownUntil = Date.now() + 60000;
+    agent.userCooldownUntil = 0;
     agent.bootCooldownUntil = Date.now() + 60000;
     agent.hasSubmittedTopic = false;
     agent.actionTimer = 2;
+    agent.idleWatchdog = 0;
+    setTimeout(() => {
+      if (agent.autonomous && agent.mode === "idle") agent.triggerAutonomousAction();
+    }, 1200);
     saveBrainState(brainState);
     renderCategoryBar();
     renderJournal();
@@ -817,6 +821,10 @@
   renderJournal();
   renderReports();
   syncCompanionUI();
+
+  setTimeout(() => {
+    if (agent.autonomous && agent.mode === "idle") agent.triggerAutonomousAction();
+  }, 1200);
 
   let uiTick = 0;
   let prevTime = performance.now();

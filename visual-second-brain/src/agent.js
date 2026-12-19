@@ -532,7 +532,7 @@
       this.targetStation = null;
       this.pendingTask = null;
       this.currentTask = null;
-      this.userCooldownUntil = Date.now() + 60000;
+      this.userCooldownUntil = 0;
       this.bootCooldownUntil = Date.now() + 60000;
       this.hasSubmittedTopic = false;
       this.taskQueue = [];
@@ -541,6 +541,8 @@
       this.activityLabel = "Exploring the Sanctuary";
       this.researchPulse = 0;
       this.droneTimer = 0;
+      this.idleWatchdog = 0;
+      this.postResearchUntil = 0;
     }
 
     earnSparks(amount) {
@@ -610,8 +612,7 @@
 
     triggerAutonomousAction() {
       if (this.currentTask || this.pendingTask || this.mode === "researching" ||
-        (this.userCooldownUntil && Date.now() < this.userCooldownUntil) ||
-        (this.bootCooldownUntil && Date.now() < this.bootCooldownUntil)) {
+        (this.userCooldownUntil && Date.now() < this.userCooldownUntil)) {
         return;
       }
       if (this.taskQueue.length > 0) {
@@ -643,7 +644,8 @@
           : stationId === "lounge"
           ? "Resting on the lounge sofa"
           : "Watching the waterfall to recharge";
-      } else if (this.hasSubmittedTopic && needs.curiosity > 78 && Math.random() < 0.4) {
+      } else if ((this.hasSubmittedTopic || (this.bootCooldownUntil && Date.now() >= this.bootCooldownUntil)) &&
+        needs.curiosity > 78 && Math.random() < 0.4) {
         const recentReports = this.brainState.agent.reports || [];
         const baseTopic =
           recentReports.length && Math.random() < 0.45
@@ -768,8 +770,11 @@
 
         if (this.actionTimer <= 0) {
           this.mode = "idle";
-          this.actionTimer = 1.2 + Math.random() * 1.5;
-          this.triggerAutonomousAction();
+          this.actionTimer = 1.5 + Math.random() * 1.5;
+          this.idleWatchdog = 0;
+          if (!this.postResearchUntil || Date.now() >= this.postResearchUntil) {
+            this.triggerAutonomousAction();
+          }
         }
       } else if (this.mode === "researching") {
         this.world.avatar.moving = false;
@@ -777,8 +782,17 @@
       } else if (this.mode === "idle") {
         this.world.avatar.moving = false;
         this.actionTimer -= dt;
+        this.idleWatchdog += dt;
         if (this.actionTimer <= 0) {
-          this.triggerAutonomousAction();
+          if (!this.postResearchUntil || Date.now() >= this.postResearchUntil) {
+            this.triggerAutonomousAction();
+          }
+        }
+        if (this.idleWatchdog > 3.5) {
+          this.idleWatchdog = 0;
+          if (!this.postResearchUntil || Date.now() >= this.postResearchUntil) {
+            this.triggerAutonomousAction();
+          }
         }
       }
     }
@@ -965,8 +979,13 @@
       } finally {
         // Always recover so Atlas keeps living
         if (this.currentTask === task || this.pendingTask === task || (!this.currentTask && !this.pendingTask)) {
+          const isUserResearch = task.type === "user_research";
           this.mode = "acting";
-          this.actionTimer = 4.2;
+          this.actionTimer = isUserResearch ? 0.5 : 4.2;
+          if (isUserResearch) {
+            this.postResearchUntil = Date.now() + 2500;
+            this.actionTimer = 0.5;
+          }
           this.currentTask = null;
           this.pendingTask = null;
           this.cb.onStateChange?.();
