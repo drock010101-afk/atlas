@@ -103,6 +103,22 @@
     return quotes;
   }
 
+  function conciseSentences(text, limit = 2, maxChars = 420) {
+    const sentences = splitSentences(cleanSpaces(text)).filter((sentence) => sentence.length >= 20);
+    let result = sentences.slice(0, limit).join(" ");
+    if (!result) result = cleanSpaces(text);
+    if (result.length > maxChars) result = result.slice(0, maxChars).replace(/\s+\S*$/, "") + "…";
+    return result;
+  }
+
+  function shortQuote(text, maxChars = 260) {
+    const quote = pickQuote(text);
+    if (!quote) return "";
+    return quote.length > maxChars
+      ? quote.slice(0, maxChars).replace(/\s+\S*$/, "") + "…"
+      : quote;
+  }
+
   function relevantPageSentences(text, question, limit = 3) {
     const stopWords = new Set(["about", "could", "did", "does", "from", "geography", "happen", "this", "what", "when", "where", "which", "why", "with"]);
     const keywords = cleanSpaces(question)
@@ -303,17 +319,9 @@
     if (page?.ok) summaryText = page.description;
 
     let wikiSearch = null;
-    let openAlex = null;
-    let hnData = null;
     if (searchTopic && !page?.ok) {
       const wikiSearchUrl = `https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(searchTopic)}&srlimit=3&format=json&origin=*`;
-      const openAlexUrl = `https://api.openalex.org/works?search=${encodeURIComponent(searchTopic)}&per-page=3&select=title,publication_year,doi,primary_location,cited_by_count,abstract_inverted_index`;
-      const hnUrl = `https://hn.algolia.com/api/v1/search?query=${encodeURIComponent(searchTopic)}&hitsPerPage=3&tags=story`;
-      [wikiSearch, openAlex, hnData] = await Promise.all([
-        fetchJsonWithTimeout(wikiSearchUrl),
-        fetchJsonWithTimeout(openAlexUrl),
-        fetchJsonWithTimeout(hnUrl),
-      ]);
+      wikiSearch = await fetchJsonWithTimeout(wikiSearchUrl);
     }
 
     // 1. Wikipedia: longer description + a real quote for each source
@@ -321,85 +329,20 @@
     if (!page?.ok && wikiHits.length > 0) {
       const summaryUrl = (t) =>
         `https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(t.replace(/ /g, "_"))}`;
-      const [sum0, sum1] = await Promise.all([
-        fetchJsonWithTimeout(summaryUrl(wikiHits[0].title)),
-        wikiHits[1] ? fetchJsonWithTimeout(summaryUrl(wikiHits[1].title)) : Promise.resolve(null),
-      ]);
-      const sums = [sum0, sum1];
+      const sum0 = await fetchJsonWithTimeout(summaryUrl(wikiHits[0].title));
 
       const extract0 = sum0?.extract || "";
       if (!page?.ok) {
         mainTitle = sum0?.title || wikiHits[0].title;
-        if (extract0) summaryText = describe(extract0, 5);
+        if (extract0) summaryText = conciseSentences(extract0, 2);
       }
-      const extraSentence = splitSentences(extract0)[5];
-      if (extraSentence) takeaways.push(extraSentence);
-
-      for (let i = 0; i < Math.min(2, wikiHits.length); i++) {
-        const hit = wikiHits[i];
-        const extract = sums[i]?.extract || "";
-        sources.push({
-          title: `${hit.title} — Wikipedia`,
-          kind: "Wikipedia",
-          url: `https://en.wikipedia.org/wiki/${encodeURIComponent(hit.title.replace(/ /g, "_"))}`,
-          description: describe(extract, 3),
-          quote: pickQuote(extract),
-        });
-      }
-
-      if (wikiHits[1]?.title) {
-        const extract1 = sum1?.extract || "";
-        relatedTopic = {
-          title: wikiHits[1].title,
-          notes: extract1
-            ? describe(extract1, 3)
-            : `Related concept discovered while researching "${mainTitle}".`,
-          sources: [
-            {
-              title: `${wikiHits[1].title} — Wikipedia`,
-              kind: "Wikipedia",
-              url: `https://en.wikipedia.org/wiki/${encodeURIComponent(wikiHits[1].title.replace(/ /g, "_"))}`,
-              description: describe(extract1, 3),
-              quote: pickQuote(extract1),
-            },
-          ],
-        };
-      }
-    }
-
-    // 2. OpenAlex papers: abstract as description, one abstract sentence as quote
-    const papers = openAlex?.results || [];
-    for (const p of (!page?.ok ? papers.slice(0, 2) : [])) {
-      const url = p.primary_location?.landing_page_url || p.doi;
-      if (p.title && url) {
-        const year = p.publication_year ? ` (${p.publication_year})` : "";
-        const abstract = rebuildAbstract(p.abstract_inverted_index);
-        sources.push({
-          title: `${p.title}${year}`,
-          kind: "Paper",
-          url: url.startsWith("http") ? url : `https://doi.org/${url.replace(/^https?:\/\/doi\.org\//, "")}`,
-          description: abstract
-            ? describe(abstract, 4)
-            : `Academic paper${p.cited_by_count ? `, cited ${p.cited_by_count} times` : ""}.`,
-          quote: pickQuote(abstract),
-        });
-        takeaways.push(`Academic paper: ${p.title}${year}${p.cited_by_count ? ` — ${p.cited_by_count} citations` : ""}`);
-      }
-    }
-
-    // 3. Hacker News / web articles
-    const stories = hnData?.hits || [];
-    for (const h of (!page?.ok ? stories.slice(0, 2) : [])) {
-      const url = h.url || (h.objectID ? `https://news.ycombinator.com/item?id=${h.objectID}` : null);
-      if (h.title && url) {
-        sources.push({
-          title: h.title,
-          kind: h.url ? "Article" : "Discussion",
-          url,
-          description: `${h.points ?? 0} points and ${h.num_comments ?? 0} comments on Hacker News${h.author ? `, posted by ${h.author}` : ""}.`,
-          quote: "",
-        });
-      }
+      sources.push({
+        title: `${wikiHits[0].title} — Wikipedia`,
+        kind: "Wikipedia",
+        url: `https://en.wikipedia.org/wiki/${encodeURIComponent(wikiHits[0].title.replace(/ /g, "_"))}`,
+        description: conciseSentences(extract0, 2),
+        quote: shortQuote(extract0),
+      });
     }
 
     // 4. Optional Gemini synthesis (key is sent in a header, never in the URL)
@@ -450,17 +393,18 @@
     }
 
     if (geminiSynthesis?.summary) {
-      summaryText = geminiSynthesis.summary;
+      summaryText = conciseSentences(geminiSynthesis.summary, 2);
       if (Array.isArray(geminiSynthesis.takeaways)) {
-        takeaways.unshift(...geminiSynthesis.takeaways);
+        takeaways.unshift(...geminiSynthesis.takeaways.slice(0, 1));
       }
     }
 
     if (page?.ok && !geminiSynthesis?.summary) {
       const relevant = relevantPageSentences(page.text, userQuestion || "key point", 3);
-      summaryText = relevant.length
-        ? relevant.slice(0, 2).join(" ")
-        : page.description;
+      summaryText = conciseSentences(
+        relevant.length ? relevant.slice(0, 2).join(" ") : page.description,
+        2
+      );
       const directQuotes = relevant.filter((sentence) => page.text.includes(sentence)).slice(0, 2);
       if (directQuotes.length) page.quotes = directQuotes;
     }
@@ -484,16 +428,13 @@
       ? (page.quotes || []).slice(0, 2).map((quote) => ({ title: page.title, quote }))
       : sources.filter((s) => s.quote).slice(0, 2);
     const formattedNotes = [
-      page?.ok ? `Direct Answer & Reasoning:\n${summaryText || page.description}` : summaryText,
-      page?.ok && quoted.length
-        ? "\nSupporting Quotes:\n" + quoted.map((s) => `• “${s.quote}”`).join("\n")
-        : takeaways.length ? "\nKey Findings:\n• " + takeaways.slice(0, 2).join("\n• ") : "",
-      !page?.ok && quoted.length
-        ? "\nFrom the sources:\n" + quoted.map((s) => `• ${s.title}: “${s.quote}”`).join("\n")
+      page?.ok
+        ? `Reasoning:\n${conciseSentences(summaryText || page.description, 2)}`
+        : conciseSentences(summaryText, 2),
+      quoted.length
+        ? `Quotes:\n${quoted.map((s) => `• “${shortQuote(s.quote, 240)}”`).join("\n")}`
         : "",
-    ]
-      .filter(Boolean)
-      .join("\n");
+    ].filter(Boolean).join("\n");
 
     const sourceTag = geminiSynthesis
       ? "Gemini + Live Web"
@@ -513,7 +454,7 @@
       category,
       summary: summaryText,
       notes: formattedNotes,
-      takeaways: takeaways.slice(0, 3),
+      takeaways: [],
       sources,
       relatedTopic,
     };
