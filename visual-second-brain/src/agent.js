@@ -62,7 +62,7 @@
   }
 
   // ---------- Research helpers ----------
-  const URL_RE = /(?:https?:\/\/[^\s<>"')]+|www\.[^\s<>"')]+|\b(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}(?::\d+)?(?:\/[^\s<>"')]*)?)/i;
+  const URL_RE = /(?:https?:\/\/[^\s<>"')\]]+|www\.[^\s<>"')\]]+|\b[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+(?::\d+)?(?:\/[^\s<>"')\]]*)?(?:\?[^\s<>"')\]]*)?)/i;
 
   function cleanSpaces(s) {
     return String(s || "").replace(/\s+/g, " ").trim();
@@ -103,6 +103,27 @@
     return quotes;
   }
 
+  function relevantPageSentences(text, question, limit = 3) {
+    const stopWords = new Set(["about", "could", "did", "does", "from", "geography", "happen", "this", "what", "when", "where", "which", "why", "with"]);
+    const keywords = cleanSpaces(question)
+      .toLowerCase()
+      .split(/[^a-z0-9]+/)
+      .filter((word) => word.length > 3 && !stopWords.has(word));
+    const sentences = splitSentences(text);
+    const ranked = sentences
+      .map((sentence, index) => ({
+        sentence,
+        index,
+        score: keywords.reduce((score, keyword) => score + (sentence.toLowerCase().includes(keyword) ? 1 : 0), 0),
+      }))
+      .filter((item) => item.sentence.length >= 20)
+      .sort((a, b) => b.score - a.score || a.index - b.index);
+    if (keywords.length && ranked.some((item) => item.score > 0)) {
+      return ranked.filter((item) => item.score > 0).slice(0, limit).map((item) => item.sentence);
+    }
+    return sentences.slice(0, limit);
+  }
+
   function urlKeywordFallback(rawUrl) {
     let url = rawUrl.replace(/[.,;:!?]+$/, "");
     if (!/^https?:\/\//i.test(url)) url = "https://" + url;
@@ -136,11 +157,11 @@
     return slots.filter(Boolean).join(" ");
   }
 
-  async function fetchTextWithTimeout(url, timeoutMs = 12000) {
+  async function fetchTextWithTimeout(url, timeoutMs = 12000, headers = {}) {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), timeoutMs);
     try {
-      const res = await fetch(url, { signal: ctrl.signal });
+      const res = await fetch(url, { signal: ctrl.signal, headers });
       if (!res.ok) return { ok: false, status: res.status };
       return { ok: true, text: await res.text() };
     } catch (_) {
@@ -150,8 +171,24 @@
     }
   }
 
-  // Browsers can't fetch most websites directly (CORS), so pages are read
-  // through the free r.jina.ai reader, which returns the page as plain text.
+  function htmlToText(html) {
+    if (typeof DOMParser !== "undefined") {
+      const doc = new DOMParser().parseFromString(html, "text/html");
+      doc.querySelectorAll("script, style, noscript, svg, nav, header, footer").forEach((el) => el.remove());
+      return cleanSpaces(doc.body?.textContent || "");
+    }
+    return cleanSpaces(
+      String(html)
+        .replace(/<script[\s\S]*?<\/script>/gi, " ")
+        .replace(/<style[\s\S]*?<\/style>/gi, " ")
+        .replace(/<[^>]+>/g, " ")
+        .replace(/&nbsp;/gi, " ")
+        .replace(/&amp;/gi, "&")
+    );
+  }
+
+  // Browsers can't fetch most websites directly (CORS), so read through Jina
+  // and retry public pages through AllOrigins when Jina is unavailable.
   async function readWebsite(rawUrl) {
     let url = rawUrl.replace(/[.,;:!?]+$/, "");
     if (!/^https?:\/\//i.test(url)) url = "https://" + url;
@@ -162,20 +199,39 @@
       return { ok: false, url, host, reason: "that doesn't look like a valid web address" };
     }
 
-    const res = await fetchTextWithTimeout("https://r.jina.ai/" + url);
-    if (!res.ok || !res.text) {
-      const reason =
-        res.status === 429
-          ? "the page reader is rate limited right now"
-          : res.status
-          ? `the reader returned error ${res.status}`
-          : "the request timed out or was blocked";
-      return { ok: false, url, host, reason };
+    let raw = "";
+    let readerReason = "";
+    const jina = await fetchTextWithTimeout("https://r.jina.ai/" + url, 12000, { Accept: "text/plain" });
+    if (jina.ok && jina.text) {
+      raw = jina.text;
+      const warn = raw.match(/^Warning:.*?returned error (\d+)/m);
+      if (warn) {
+        raw = "";
+        readerReason = `the site returned error ${warn[1]}`;
+      }
+    } else {
+      readerReason = jina.status === 429 || jina.status === 403
+        ? `the page reader returned ${jina.status}`
+        : "the page reader timed out or was blocked";
     }
 
-    const raw = res.text;
-    const warn = raw.match(/^Warning:.*?returned error (\d+)/m);
-    if (warn) return { ok: false, url, host, reason: `the site returned error ${warn[1]}` };
+    if (!raw) {
+      try {
+        const proxy = await fetchTextWithTimeout(
+          `https://api.allorigins.win/get?url=${encodeURIComponent(url)}`,
+          12000
+        );
+        if (proxy.ok) {
+          const payload = JSON.parse(proxy.text);
+          raw = htmlToText(payload.contents || "");
+        }
+      } catch (_) {
+        // Keep the combined reader failure below.
+      }
+    }
+    if (!raw) {
+      return { ok: false, url, host, reason: readerReason || "both webpage readers failed" };
+    }
 
     const titleMatch = raw.match(/^Title:\s*(.+)$/m);
     const title = cleanSpaces(titleMatch ? titleMatch[1] : "") || host;
@@ -214,14 +270,15 @@
     let summaryText = "";
     let relatedTopic = null;
 
-    // 0. If the request contains a website link, read that page first
+    // 0. Separate the target URL from the user's question, then read the page.
     const urlMatch = clean.match(URL_RE);
-    let userTopic = clean;
+    const targetUrl = urlMatch ? urlMatch[0].replace(/[.,;:]+$/, "") : null;
+    let userQuestion = targetUrl ? cleanSpaces(clean.replace(urlMatch[0], " ")) : clean;
+    let userTopic = userQuestion;
     let page = null;
     let pageFailNote = "";
-    if (urlMatch) {
-      userTopic = cleanSpaces(clean.replace(urlMatch[0], " "));
-      page = await readWebsite(urlMatch[0]);
+    if (targetUrl) {
+      page = await readWebsite(targetUrl);
       if (page.ok) {
         sources.push({
           title: page.title,
@@ -236,9 +293,9 @@
       }
     }
 
-    let searchTopic = userTopic || (page?.ok ? page.title : "");
-    if (urlMatch && !page?.ok && !userTopic) {
-      searchTopic = urlKeywordFallback(urlMatch[0]) || page?.host || "";
+    let searchTopic = userQuestion || (page?.ok ? page.title : "");
+    if (targetUrl && !page?.ok && !userQuestion) {
+      searchTopic = urlKeywordFallback(targetUrl) || page?.host || "";
     }
     let mainTitle = page?.ok
       ? page.title
@@ -399,6 +456,15 @@
       }
     }
 
+    if (page?.ok && !geminiSynthesis?.summary) {
+      const relevant = relevantPageSentences(page.text, userQuestion || "key point", 3);
+      summaryText = relevant.length
+        ? relevant.slice(0, 2).join(" ")
+        : page.description;
+      const directQuotes = relevant.filter((sentence) => page.text.includes(sentence)).slice(0, 2);
+      if (directQuotes.length) page.quotes = directQuotes;
+    }
+
     if (page?.ok && Array.isArray(geminiSynthesis?.quotes) && page.text) {
       const exactQuotes = geminiSynthesis.quotes
         .filter((quote) => typeof quote === "string" && page.text.includes(quote.trim()))
@@ -465,6 +531,8 @@
       this.path = [];
       this.targetStation = null;
       this.pendingTask = null;
+      this.currentTask = null;
+      this.userCooldownUntil = 0;
       this.taskQueue = [];
       this.actionTimer = 2.0;
       this.thought = "Ready to research real topics for you...";
@@ -482,11 +550,22 @@
       const clean = promptText.trim();
       if (!clean) return;
       this.taskQueue = this.taskQueue.filter(
-        (task) => task.type !== "auto_research" && task.type !== "autonomous"
+        (task) => task.type !== "auto_research" &&
+          task.type !== "autonomous" &&
+          !/^Mycelium(?:\s|$)/i.test(task.query || "")
       );
       this.taskQueue.unshift({ type: "user_research", query: clean });
+      this.userCooldownUntil = Date.now() + 20000;
       this.addJournal("task", `Queued research request: "${clean}"`);
-      if (this.mode !== "researching") {
+
+      const activeIsAutonomous =
+        (this.currentTask && this.currentTask.type !== "user_research") ||
+        (this.pendingTask && this.pendingTask.type !== "user_research");
+      const activeIsUser =
+        this.mode === "researching" &&
+        ((this.currentTask && this.currentTask.type === "user_research") ||
+          (this.pendingTask && this.pendingTask.type === "user_research"));
+      if (activeIsAutonomous || (!activeIsUser && this.mode !== "researching")) {
         this._startNextTask();
       }
       this.cb.onStateChange?.();
@@ -527,6 +606,9 @@
     }
 
     triggerAutonomousAction() {
+      if (this.currentTask || this.pendingTask || this.mode === "researching" || (this.userCooldownUntil && Date.now() < this.userCooldownUntil)) {
+        return;
+      }
       if (this.taskQueue.length > 0) {
         this._startNextTask();
         return;
@@ -579,6 +661,7 @@
     _startNextTask() {
       const task = this.taskQueue.shift();
       if (!task) return;
+      this.currentTask = task;
       if (task.type === "buy_item") {
         const item = SHOP_ITEMS.find((x) => x.id === task.itemId);
         if (!item) return;
@@ -592,7 +675,12 @@
       this.pendingTask = task;
       this.thought = `Going to research "${task.query}"...`;
       this.activityLabel = `Walking to research "${task.query}"`;
-      this._walkToStation(stationId, { kind: "research", task, duration: 3.0 });
+      this._walkToStation(
+        stationId,
+        task.type === "user_research"
+          ? { kind: "research", task, duration: 0.5 }
+          : { kind: "research", task, duration: 3.0 }
+      );
     }
 
     _walkToStation(stationId, arrivalPlan) {
@@ -758,6 +846,7 @@
           this.brainState.nodes,
           this.brainState.agent.apiKey
         );
+        if (this.currentTask !== task) return;
 
         const words = task.query.toLowerCase().split(/\s+/).filter((w) => w.length > 3);
         const related = this.brainState.nodes
@@ -858,16 +947,25 @@
 
         this.cb.onNewNode?.(mainNode);
         this.cb.onReport?.();
+        this.currentTask = null;
+        this.pendingTask = null;
       } catch (err) {
+        if (this.currentTask !== task) return;
         console.error("Research task failed:", err);
         this.thought = `Research on "${task.query}" hit a snag. Will try again later.`;
         this.activityLabel = "Research failed";
         this.addJournal("task", `Research on "${task.query}" failed. Please try again.`);
+        this.currentTask = null;
+        this.pendingTask = null;
       } finally {
         // Always recover so Atlas keeps living
-        this.mode = "acting";
-        this.actionTimer = 4.2;
-        this.cb.onStateChange?.();
+        if (this.currentTask === task || this.pendingTask === task || (!this.currentTask && !this.pendingTask)) {
+          this.mode = "acting";
+          this.actionTimer = 4.2;
+          this.currentTask = null;
+          this.pendingTask = null;
+          this.cb.onStateChange?.();
+        }
       }
     }
 

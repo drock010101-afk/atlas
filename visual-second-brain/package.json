@@ -1,6 +1,6 @@
 {
   "name": "my-atlas",
-  "version": "1.0.2",
+  "version": "1.0.5",
   "description": "Atlas turns ideas into a \"living visual second-brain\" world. \"Explore,\" \"connect,\" and \"follow\" the thread.",
   "bin": {
     "my-atlas": "cli.js"
