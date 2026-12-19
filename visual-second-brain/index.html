@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Atlas — Living Visual Second Brain World</title>
+  <link rel="stylesheet" href="styles.css" />
+  <script defer src="src/data.js"></script>
+  <script defer src="src/engine.js"></script>
+  <script defer src="src/world.js"></script>
+  <script defer src="src/agent.js"></script>
+  <script defer src="src/app.js"></script>
+</head>
+<body>
+  <div id="app">
+    <canvas id="world-canvas"></canvas>
+    <div id="label-layer" aria-hidden="false"></div>
+
+    <!-- Top HUD -->
+    <header class="hud-top">
+      <div class="search-shell">
+        <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="11" cy="11" r="7"></circle>
+          <path d="M20 20l-3.5-3.5"></path>
+        </svg>
+        <input
+          id="search-input"
+          type="text"
+          placeholder="Search any node by keyword..."
+          autocomplete="off"
+        />
+        <button id="search-clear" class="icon-btn hidden" title="Clear search" aria-label="Clear search">✕</button>
+      </div>
+
+      <div class="hud-actions">
+        <div class="view-switcher" role="group" aria-label="Camera View">
+          <button id="btn-view-follow" class="pill-btn active" data-view="follow">Follow Atlas</button>
+          <button id="btn-view-island" class="pill-btn" data-view="island">Island</button>
+          <button id="btn-view-constellation" class="pill-btn" data-view="constellation">Constellation</button>
+        </div>
+        <button id="btn-add-node" class="pill-btn accent">+ Add Node</button>
+        <button id="btn-open-shop" class="pill-btn">🛒 Market</button>
+        <a id="btn-download-app" class="pill-btn" href="/download" download="atlas-visual-second-brain.zip" style="text-decoration:none;">⬇ Download</a>
+        <button id="btn-settings" class="pill-btn" title="AI & World Settings">⚙</button>
+      </div>
+    </header>
+
+    <!-- Live Companion Card (Left Dock) -->
+    <aside id="companion-panel" class="companion-panel" aria-label="Atlas AI Companion">
+      <div class="companion-head">
+        <div class="companion-title-row">
+          <span class="live-dot" id="agent-live-dot"></span>
+          <strong id="agent-name">Atlas</strong>
+          <span class="agent-badge" id="agent-learned-badge">0 learned</span>
+          <span class="sparks-badge" id="agent-sparks-badge">✦ 50</span>
+        </div>
+        <div class="companion-toggles">
+          <button id="btn-toggle-auto" class="pill-btn small active" title="Toggle Autonomous Living vs Manual WASD">Auto-Live</button>
+          <button id="btn-collapse-panel" class="icon-btn" title="Minimize">▾</button>
+        </div>
+      </div>
+
+      <div id="companion-body" class="companion-body">
+        <div id="agent-status-text" class="agent-status-text">Exploring the Sanctuary</div>
+
+        <div class="needs-grid">
+          <div class="need-item">
+            <div class="need-row"><span>Energy</span><span id="val-energy">86%</span></div>
+            <div class="need-bar"><div id="bar-energy" class="need-fill energy"></div></div>
+          </div>
+          <div class="need-item">
+            <div class="need-row"><span>Curiosity</span><span id="val-curiosity">78%</span></div>
+            <div class="need-bar"><div id="bar-curiosity" class="need-fill curiosity"></div></div>
+          </div>
+          <div class="need-item">
+            <div class="need-row"><span>Focus</span><span id="val-focus">82%</span></div>
+            <div class="need-bar"><div id="bar-focus" class="need-fill focus"></div></div>
+          </div>
+        </div>
+
+        <form id="task-form" class="task-form">
+          <input
+            id="task-input"
+            type="text"
+            placeholder="Give Atlas a topic, or paste a website link to read..."
+            autocomplete="off"
+          />
+          <button type="submit" class="pill-btn small accent">Go</button>
+        </form>
+
+        <div class="journal-header">
+          <div class="panel-tabs" role="tablist">
+            <button id="tab-feed" class="panel-tab active" role="tab">Live Feed</button>
+            <button id="tab-reports" class="panel-tab" role="tab">Reports (0)</button>
+          </div>
+          <button id="btn-day-speed" class="link-mini" title="Cycle day/night speed">☀ Day Cycle</button>
+        </div>
+        <div id="agent-journal" class="agent-journal"></div>
+        <div id="agent-reports" class="agent-reports hidden"></div>
+      </div>
+    </aside>
+
+    <!-- Proximity Prompt (when near a station in Manual mode) -->
+    <div id="proximity-banner" class="proximity-banner hidden">
+      <span class="keycap">X</span>
+      <span id="proximity-text">Inspect Desk</span>
+    </div>
+
+    <!-- Bottom Category Pill Bar -->
+    <nav id="category-bar" class="category-bar" aria-label="Knowledge categories"></nav>
+
+    <!-- Node Inspector Drawer -->
+    <aside id="inspector" class="inspector hidden" aria-label="Node inspector">
+      <div class="inspector-header">
+        <span id="inspector-badge" class="cat-badge">Idea</span>
+        <div class="inspector-header-actions">
+          <button id="btn-focus-node" class="icon-btn" title="Focus in 3D">◎</button>
+          <button id="btn-close-inspector" class="icon-btn" title="Close (Esc)">✕</button>
+        </div>
+      </div>
+
+      <h2 id="inspector-title" class="inspector-title">Node Title</h2>
+      <div id="inspector-meta" class="inspector-meta"></div>
+
+      <label class="inspector-label" for="inspector-notes">Notes</label>
+      <textarea id="inspector-notes" class="inspector-notes" rows="6"></textarea>
+      <div class="inspector-save-row">
+        <span id="inspector-saved" class="saved-indicator">Saved locally</span>
+        <button id="btn-save-notes" class="pill-btn small accent">Save Notes</button>
+      </div>
+
+      <div class="inspector-section">
+        <div class="inspector-label">Sources &amp; Research Links</div>
+        <div id="inspector-sources" class="link-list"></div>
+      </div>
+
+      <div class="inspector-section">
+        <div class="inspector-label">Connected Nodes</div>
+        <div id="inspector-links" class="link-list"></div>
+      </div>
+
+      <div class="inspector-section">
+        <button id="btn-branch-node" class="pill-btn full-width">+ Branch New Thought From Here</button>
+      </div>
+    </aside>
+
+    <!-- Add Node Modal -->
+    <div id="add-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-heading">
+      <div class="modal-card">
+        <div class="modal-header">
+          <h3 id="modal-heading">Add Thought to Second Brain</h3>
+          <button id="btn-close-modal" class="icon-btn" aria-label="Close">✕</button>
+        </div>
+        <form id="add-node-form">
+          <label class="field-label" for="node-title-input">Title</label>
+          <input id="node-title-input" class="field-input" type="text" required placeholder="e.g. Spatial Memory Indexing" />
+
+          <div class="field-row">
+            <div>
+              <label class="field-label" for="node-cat-input">Category</label>
+              <select id="node-cat-input" class="field-input">
+                <option value="ideas">Ideas</option>
+                <option value="conversations">Conversations</option>
+                <option value="reflections">Reflections</option>
+                <option value="knowledge">Knowledge Base</option>
+              </select>
+            </div>
+            <div>
+              <label class="field-label" for="node-station-input">World Anchor</label>
+              <select id="node-station-input" class="field-input">
+                <option value="desk">Studio Workbench</option>
+                <option value="terrarium">Terrarium</option>
+                <option value="turntable">Record Console</option>
+                <option value="lounge">Lounge Sofa</option>
+                <option value="stove">Cyan Hearth</option>
+                <option value="bookshelf">Vine Bookshelf</option>
+                <option value="pond">Waterfall Pond</option>
+                <option value="garden">Idea Grove</option>
+                <option value="observatory">Star Observatory</option>
+                <option value="market">Starlight Market</option>
+              </select>
+            </div>
+          </div>
+
+          <label class="field-label" for="node-source-input">Source Tag</label>
+          <input id="node-source-input" class="field-input" type="text" placeholder="e.g. Voice Note, Research Paper, IG Reel" />
+
+          <label class="field-label" for="node-notes-input">Notes</label>
+          <textarea id="node-notes-input" class="field-input" rows="4" placeholder="Capture the idea, insight, or summary..."></textarea>
+
+          <input id="node-parent-input" type="hidden" value="" />
+
+          <div class="modal-footer">
+            <button type="button" id="btn-cancel-modal" class="pill-btn">Cancel</button>
+            <button type="submit" class="pill-btn accent">Spawn Node in World</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- Starlight Market Modal -->
+    <div id="shop-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="shop-heading">
+      <div class="modal-card shop-card">
+        <div class="modal-header">
+          <div>
+            <h3 id="shop-heading">Starlight Market</h3>
+            <div class="inspector-meta">Atlas earns ✦ Sparks by researching &amp; tending his world—and shops on his own too!</div>
+          </div>
+          <div style="display:flex; align-items:center; gap:10px;">
+            <span class="sparks-badge large" id="shop-balance-badge">✦ 50</span>
+            <button id="btn-close-shop" class="icon-btn" aria-label="Close">✕</button>
+          </div>
+        </div>
+        <div id="shop-grid" class="shop-grid"></div>
+      </div>
+    </div>
+
+    <!-- Settings Modal (Optional Gemini API Key & Reset) -->
+    <div id="settings-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="settings-heading">
+      <div class="modal-card">
+        <div class="modal-header">
+          <h3 id="settings-heading">Atlas World &amp; AI Settings</h3>
+          <button id="btn-close-settings" class="icon-btn" aria-label="Close">✕</button>
+        </div>
+        <form id="settings-form">
+          <label class="field-label" for="settings-name-input">Companion Name</label>
+          <input id="settings-name-input" class="field-input" type="text" placeholder="Atlas" />
+
+          <label class="field-label" for="settings-key-input">Optional Gemini API Key (stored only in your browser)</label>
+          <input id="settings-key-input" class="field-input" type="password" placeholder="Leave blank to use built-in live Wikipedia + synthesis" />
+          <div class="inspector-meta" style="margin-top:6px;">
+            Without a key, Atlas researches live via Wikipedia, OpenAlex papers and Hacker News. If you paste a website link into a task, Atlas reads that page through the free r.jina.ai reader, which receives the link.
+          </div>
+
+          <div class="modal-footer" style="justify-content: space-between; flex-wrap: wrap;">
+            <div style="display:flex; gap:8px;">
+              <button type="button" id="btn-export-save" class="pill-btn">Export Save (.json)</button>
+              <button type="button" id="btn-reset-world" class="pill-btn">Reset World Data</button>
+            </div>
+            <div style="display:flex; gap:8px;">
+              <button type="button" id="btn-cancel-settings" class="pill-btn">Cancel</button>
+              <button type="submit" class="pill-btn accent">Save Settings</button>
+            </div>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

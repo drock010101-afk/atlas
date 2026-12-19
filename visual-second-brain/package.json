@@ -1,0 +1,24 @@
+{
+  "name": "my-atlas",
+  "version": "1.0.2",
+  "description": "Atlas turns ideas into a \"living visual second-brain\" world. \"Explore,\" \"connect,\" and \"follow\" the thread.",
+  "bin": {
+    "my-atlas": "cli.js"
+  },
+  "files": [
+    "index.html",
+    "styles.css",
+    "src",
+    "cli.js",
+    "README.md"
+  ],
+  "keywords": [
+    "visual",
+    "second-brain",
+    "atlas"
+  ],
+  "license": "UNLICENSED",
+  "engines": {
+    "node": ">=18"
+  }
+}
