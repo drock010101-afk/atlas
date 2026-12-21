@@ -491,6 +491,20 @@
       this.cb.onStateChange?.();
     }
 
+    async factCheck(report) {
+      const title = report?.title || report?.query || "this topic";
+      const query = `"${title}" criticism OR controversy OR limitations`;
+      const result = await performRealResearch(query, this.brainState.nodes, this.brainState.agent.apiKey || "");
+      report.factCheck = {
+        query,
+        summary: result.summary,
+        sources: (result.sources || []).slice(0, 4),
+      };
+      this.addJournal("research", `Fact checked "${title}" against live criticism and limitations.`);
+      this.cb.onReport?.();
+      return report;
+    }
+
     enqueueTask(promptText) {
       const clean = promptText.trim();
       if (!clean) return;
@@ -558,6 +572,19 @@
       }
       if (this.taskQueue.length > 0) {
         this._startNextTask();
+        return;
+      }
+
+      const savedTopics = this.brainState.agent.savedTopics || [];
+      if (savedTopics.length > 0) {
+        const topic = String(savedTopics.shift()).trim();
+        this.brainState.agent.savedTopics = savedTopics;
+        if (topic) {
+          this.taskQueue.push({ type: "saved_research", query: topic });
+          this._startNextTask();
+        }
+        this.cb.onStateChange?.();
+        this.cb.onReport?.();
         return;
       }
 

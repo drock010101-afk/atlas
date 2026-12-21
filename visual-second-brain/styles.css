@@ -969,3 +969,26 @@ body {
 .agent-reports {
   max-height: 300px;
 }
+
+.saved-topics { margin-top: 8px; font-size: 12px; }
+.saved-topics summary { cursor: pointer; color: var(--text-dim); }
+.saved-topic-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 2px; }
+.saved-topic-row span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.report-tools { display: grid; grid-template-columns: 1fr auto; gap: 8px; padding: 8px 0; }
+.report-tools input { min-width: 0; border-radius: 999px; border: 1px solid var(--border); background: rgba(5,7,12,.75); color: var(--text-main); padding: 7px 10px; }
+.report-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+.fact-check { margin-top: 8px; padding: 8px; border-left: 2px solid var(--amber); background: rgba(247,201,72,.08); }
+.touch-controls { position: absolute; left: 18px; bottom: 88px; z-index: 45; width: 150px; height: 150px; pointer-events: none; }
+.touch-controls:not(.hidden) { display: block; }
+.touch-stick { position: absolute; left: 0; bottom: 0; width: 92px; height: 92px; border-radius: 50%; border: 1px solid rgba(87,230,255,.45); background: rgba(10,15,24,.55); pointer-events: auto; touch-action: none; }
+.touch-stick span { position:absolute; left:34px; top:34px; width:24px; height:24px; border-radius:50%; background:rgba(87,230,255,.75); }
+.touch-action { position:absolute; right:0; bottom:12px; width:58px; height:58px; border-radius:50%; border:1px solid rgba(247,201,72,.6); background:rgba(20,18,12,.72); color:white; font-weight:700; pointer-events:auto; }
+@media (max-width: 760px) {
+  .hud-top { left: 8px; right: 8px; top: 8px; align-items: stretch; flex-direction: column; }
+  .search-shell { width: 100%; }
+  .hud-actions { width: 100%; overflow-x: auto; padding-bottom: 3px; }
+  .companion-panel { left: 8px !important; top: 118px !important; width: calc(100% - 16px) !important; max-height: 52vh; }
+  .inspector, .modal-card { left: 8px !important; right: 8px !important; width: auto !important; max-height: 82vh; }
+  .category-bar { bottom: 8px; max-width: calc(100% - 16px); overflow-x: auto; }
+  .report-tools { grid-template-columns: 1fr; }
+}

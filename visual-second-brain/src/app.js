@@ -35,6 +35,45 @@
   const tabReports = document.getElementById("tab-reports");
   const taskForm = document.getElementById("task-form");
   const taskInput = document.getElementById("task-input");
+  const btnSaveTopic = document.getElementById("btn-save-topic");
+  const savedTopicList = document.getElementById("saved-topic-list");
+  const reportFilter = document.getElementById("report-filter");
+  const btnExportReports = document.getElementById("btn-export-reports");
+  const btnMute = document.getElementById("btn-mute");
+  const btnDownloadApp = document.getElementById("btn-download-app");
+  const touchControls = document.getElementById("touch-controls");
+  const touchStick = document.getElementById("touch-stick");
+  const touchAction = document.getElementById("touch-action");
+
+  let audioContext = null;
+  let muted = false;
+  function ensureAudio() {
+    if (!audioContext) audioContext = new (window.AudioContext || window.webkitAudioContext)();
+    if (audioContext.state === "suspended") audioContext.resume();
+  }
+  function playTone(frequency = 440, duration = 0.12, volume = 0.035) {
+    if (muted) return;
+    ensureAudio();
+    const osc = audioContext.createOscillator();
+    const gain = audioContext.createGain();
+    osc.type = "sine";
+    osc.frequency.value = frequency;
+    gain.gain.setValueAtTime(volume, audioContext.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.0001, audioContext.currentTime + duration);
+    osc.connect(gain).connect(audioContext.destination);
+    osc.start();
+    osc.stop(audioContext.currentTime + duration);
+  }
+  btnMute.addEventListener("click", () => {
+    muted = !muted;
+    btnMute.textContent = muted ? "🔇" : "🔊";
+    btnMute.title = muted ? "Unmute audio" : "Mute audio";
+    if (!muted) playTone(660, 0.1);
+  });
+  document.addEventListener("pointerdown", () => playTone(520, 0.04, 0.012), { once: true });
+  setInterval(() => {
+    if (!muted && document.visibilityState === "visible") playTone(440 + Math.random() * 220, 1.8, 0.008);
+  }, 9000);
 
   const valEnergy = document.getElementById("val-energy");
   const valCuriosity = document.getElementById("val-curiosity");
@@ -91,6 +130,8 @@
   const btnCloseSettings = document.getElementById("btn-close-settings");
   const btnCancelSettings = document.getElementById("btn-cancel-settings");
   const btnExportSave = document.getElementById("btn-export-save");
+  const btnImportSave = document.getElementById("btn-import-save");
+  const importSaveInput = document.getElementById("import-save-input");
   const btnResetWorld = document.getElementById("btn-reset-world");
   const settingsNameInput = document.getElementById("settings-name-input");
   const settingsKeyInput = document.getElementById("settings-key-input");
@@ -167,15 +208,19 @@
   function renderReports() {
     const reports = brainState.agent.reports || [];
     tabReports.textContent = `Reports (${reports.length})`;
+    const tools = agentReportsEl.querySelector(".report-tools");
     agentReportsEl.innerHTML = "";
+    if (tools) agentReportsEl.appendChild(tools);
     if (!reports.length) {
       agentReportsEl.innerHTML = `<div class="inspector-meta">Ask Atlas to research anything above—his findings and real source links will arrive here.</div>`;
+      if (tools) agentReportsEl.appendChild(tools);
       return;
     }
 
     for (const rep of reports) {
       const card = document.createElement("div");
       card.className = "report-card";
+      card.dataset.search = [rep.title, rep.summary, ...(rep.sources || []).flatMap((s) => [s.quote, ...(s.quotes || [])])].join(" ").toLowerCase();
       card.innerHTML = `
         <div class="report-head">
           <span>🔬 ${escapeHtml(rep.title)}</span>
@@ -189,6 +234,35 @@
       for (const src of rep.sources || []) {
         linksBox.appendChild(buildSourceBlock(src));
       }
+      if (rep.factCheck) {
+        const fc = document.createElement("div");
+        fc.className = "fact-check";
+        fc.innerHTML = `<strong>Fact Check</strong><div>${escapeHtml(rep.factCheck.summary || "")}</div>`;
+        for (const source of rep.factCheck.sources || []) linksBox.appendChild(buildSourceBlock(source));
+        card.appendChild(fc);
+      }
+      const actions = document.createElement("div");
+      actions.className = "report-actions";
+      const dig = document.createElement("button");
+      dig.className = "pill-btn small";
+      dig.textContent = "Dig Deeper";
+      dig.addEventListener("click", () => {
+        const takeaway = (rep.takeaways || [])[0];
+        const summarySentence = String(rep.summary || "").split(/[.!?]/)[0];
+        agent.enqueueTask(takeaway ? `${rep.title}: ${takeaway}` : `${rep.title}: ${summarySentence || "key implications"}`);
+      });
+      const fact = document.createElement("button");
+      fact.className = "pill-btn small";
+      fact.textContent = "Fact Check";
+      fact.addEventListener("click", async () => {
+        fact.disabled = true;
+        fact.textContent = "Checking...";
+        await agent.factCheck(rep);
+        saveBrainState(brainState);
+        renderReports();
+      });
+      actions.append(dig, fact);
+      card.appendChild(actions);
       if (rep.nodeId) {
         const jump = document.createElement("button");
         jump.className = "pill-btn small";
@@ -198,6 +272,7 @@
       }
       agentReportsEl.appendChild(card);
     }
+    applyReportFilter();
   }
 
   function setPanelTab(tab) {
@@ -537,6 +612,40 @@
 
   // Controls & Events
   const keys = new Set();
+  let touchVector = [0, 0];
+  function updateTouchControls() {
+    const active = !agent.autonomous && matchMedia("(pointer: coarse)").matches;
+    touchControls.classList.toggle("hidden", !active);
+    touchControls.setAttribute("aria-hidden", String(!active));
+  }
+  touchStick.addEventListener("pointerdown", (e) => {
+    touchStick.setPointerCapture(e.pointerId);
+  });
+  touchStick.addEventListener("pointermove", (e) => {
+    if (!touchStick.hasPointerCapture(e.pointerId)) return;
+    const rect = touchStick.getBoundingClientRect();
+    let x = (e.clientX - (rect.left + rect.width / 2)) / (rect.width / 2);
+    let y = (e.clientY - (rect.top + rect.height / 2)) / (rect.height / 2);
+    const length = Math.hypot(x, y);
+    if (length > 1) { x /= length; y /= length; }
+    touchVector = [x, y];
+    touchStick.querySelector("span").style.transform = `translate(${x * 24}px, ${y * 24}px)`;
+  });
+  const resetTouchStick = (e) => {
+    if (touchStick.hasPointerCapture(e.pointerId)) touchStick.releasePointerCapture(e.pointerId);
+    touchVector = [0, 0];
+    touchStick.querySelector("span").style.transform = "";
+  };
+  touchStick.addEventListener("pointerup", resetTouchStick);
+  touchStick.addEventListener("pointercancel", resetTouchStick);
+  touchAction.addEventListener("click", () => {
+    if (!appState.nearestStation) return;
+    const node = brainState.nodes.find((n) => n.id === appState.nearestStation.defaultNodeId) ||
+      brainState.nodes.find((n) => n.stationId === appState.nearestStation.id);
+    if (node) selectNode(node.id, false);
+  });
+  btnToggleAuto.addEventListener("click", updateTouchControls);
+  window.addEventListener("keydown", updateTouchControls);
   window.addEventListener("keydown", (e) => {
     const tag = document.activeElement && document.activeElement.tagName;
     if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") {
@@ -547,6 +656,7 @@
     const k = e.key.toLowerCase();
     keys.add(k);
     if (["w", "a", "s", "d", "arrowup", "arrowdown", "arrowleft", "arrowright"].includes(k)) {
+      playTone(110, 0.035, 0.018);
       if (agent.autonomous) {
         agent.autonomous = false;
         btnToggleAuto.classList.remove("active");
@@ -622,6 +732,58 @@
     btnToggleAuto.textContent = "Auto-Live";
     agent.enqueueTask(val);
     setViewMode("follow");
+  });
+
+  function renderSavedTopics() {
+    brainState.agent.savedTopics = brainState.agent.savedTopics || [];
+    savedTopicList.innerHTML = "";
+    for (const topic of brainState.agent.savedTopics) {
+      const row = document.createElement("div");
+      row.className = "saved-topic-row";
+      row.innerHTML = `<span></span><button type="button" class="icon-btn" title="Remove">✕</button>`;
+      row.querySelector("span").textContent = topic;
+      row.querySelector("button").addEventListener("click", () => {
+        brainState.agent.savedTopics = brainState.agent.savedTopics.filter((x) => x !== topic);
+        saveBrainState(brainState);
+        renderSavedTopics();
+      });
+      savedTopicList.appendChild(row);
+    }
+  }
+
+  btnSaveTopic.addEventListener("click", () => {
+    const topic = taskInput.value.trim();
+    if (!topic) return;
+    brainState.agent.savedTopics = brainState.agent.savedTopics || [];
+    if (!brainState.agent.savedTopics.includes(topic)) brainState.agent.savedTopics.push(topic);
+    taskInput.value = "";
+    saveBrainState(brainState);
+    renderSavedTopics();
+  });
+
+  function applyReportFilter() {
+    const q = (reportFilter?.value || "").trim().toLowerCase();
+    agentReportsEl.querySelectorAll(".report-card").forEach((card) => {
+      card.classList.toggle("hidden", !!q && !card.dataset.search.includes(q));
+    });
+  }
+  reportFilter?.addEventListener("input", applyReportFilter);
+
+  btnExportReports?.addEventListener("click", () => {
+    const reports = brainState.agent.reports || [];
+    const md = ["# Atlas Research Reports", ""].concat(reports.map((r) => {
+      const quotes = (r.sources || []).filter((s) => s.quote).map((s) => `> ${s.quote}`).join("\n");
+      const links = (r.sources || []).map((s) => `- [${s.title || s.kind || "Source"}](${s.url || "#"})`).join("\n");
+      return `## ${r.title}\n\n${r.summary}\n\n${quotes ? `### Quotes\n${quotes}\n\n` : ""}${links ? `### Sources\n${links}\n\n` : ""}${r.factCheck ? `### Fact Check\n${r.factCheck.summary}\n` : ""}`;
+    })).join("\n");
+    const url = URL.createObjectURL(new Blob([md], { type: "text/markdown" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "atlas-research-reports.md";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
   });
 
   btnToggleAuto.addEventListener("click", () => {
@@ -792,6 +954,33 @@
     URL.revokeObjectURL(url);
   });
 
+  btnImportSave.addEventListener("click", () => importSaveInput.click());
+  importSaveInput.addEventListener("change", async () => {
+    const file = importSaveInput.files?.[0];
+    if (!file) return;
+    try {
+      const imported = JSON.parse(await file.text());
+      if (!imported || !Array.isArray(imported.nodes) || !imported.agent || typeof imported.agent !== "object") {
+        throw new Error("Save JSON must contain nodes and agent data.");
+      }
+      brainState = imported;
+      localStorage.setItem("visual_second_brain_living_v2", JSON.stringify(brainState));
+      agent.brainState = brainState;
+      for (const node of brainState.nodes) ensureCategory(node.category);
+      saveBrainState(brainState);
+      renderCategoryBar();
+      renderJournal();
+      renderReports();
+      renderSavedTopics();
+      syncCompanionUI();
+      settingsModal.classList.add("hidden");
+    } catch (err) {
+      alert(`Could not import save: ${err.message}`);
+    } finally {
+      importSaveInput.value = "";
+    }
+  });
+
   btnResetWorld.addEventListener("click", () => {
     brainState.nodes = JSON.parse(JSON.stringify(DEFAULT_NODES));
     brainState.agent = JSON.parse(JSON.stringify(DEFAULT_AGENT));
@@ -812,9 +1001,80 @@
     renderCategoryBar();
     renderJournal();
     renderReports();
+    renderSavedTopics();
     syncCompanionUI();
     settingsModal.classList.add("hidden");
   });
+
+  btnDownloadApp.addEventListener("click", async () => {
+    const files = ["index.html", "styles.css", "src/data.js", "src/engine.js", "src/world.js", "src/agent.js", "src/app.js"];
+    try {
+      btnDownloadApp.disabled = true;
+      btnDownloadApp.textContent = "Building...";
+      const entries = [];
+      for (const path of files) {
+        const response = await fetch(path);
+        if (!response.ok) throw new Error(`Could not load ${path}`);
+        entries.push({ name: path, data: new Uint8Array(await response.arrayBuffer()) });
+      }
+      const url = URL.createObjectURL(makeStoreZip(entries));
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "atlas-visual-second-brain.zip";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (err) {
+      alert(`Could not build download: ${err.message}`);
+    } finally {
+      btnDownloadApp.disabled = false;
+      btnDownloadApp.textContent = "⬇ Download";
+    }
+  });
+
+  function makeStoreZip(entries) {
+    const encoder = new TextEncoder();
+    const localParts = [];
+    const centralParts = [];
+    const table = new Uint32Array(256);
+    for (let n = 0; n < 256; n++) {
+      let c = n;
+      for (let k = 0; k < 8; k++) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+      table[n] = c >>> 0;
+    }
+    const crc32 = (data) => {
+      let c = 0xffffffff;
+      for (const byte of data) c = table[(c ^ byte) & 0xff] ^ (c >>> 8);
+      return (c ^ 0xffffffff) >>> 0;
+    };
+    const u16 = (v) => [v & 255, (v >>> 8) & 255];
+    const u32 = (v) => [v & 255, (v >>> 8) & 255, (v >>> 16) & 255, (v >>> 24) & 255];
+    let offset = 0;
+    for (const entry of entries) {
+      const name = encoder.encode(entry.name);
+      const crc = crc32(entry.data);
+      const local = new Uint8Array(30 + name.length + entry.data.length);
+      local.set([80,75,3,4,...u16(20),...u16(0),...u16(0),...u16(0),...u16(0),...u32(crc),...u32(entry.data.length),...u32(entry.data.length),...u16(name.length),...u16(0)], 0);
+      local.set(name, 30);
+      local.set(entry.data, 30 + name.length);
+      localParts.push(local);
+      const central = new Uint8Array(46 + name.length);
+      central.set([80,75,1,2,...u16(20),...u16(20),...u16(0),...u16(0),...u16(0),...u16(0),...u32(crc),...u32(entry.data.length),...u32(entry.data.length),...u16(name.length),...u16(0),...u16(0),...u16(0),...u16(0),...u32(0),...u32(offset)], 0);
+      central.set(name, 46);
+      centralParts.push(central);
+      offset += local.length;
+    }
+    const centralSize = centralParts.reduce((n, p) => n + p.length, 0);
+    const eocd = new Uint8Array(22);
+    eocd.set([80,75,5,6,0,0,0,0,...u16(entries.length),...u16(entries.length),...u32(centralSize),...u32(offset),...u16(0)], 0);
+    const out = new Uint8Array(offset + centralSize + 22);
+    let pos = 0;
+    for (const part of localParts) { out.set(part, pos); pos += part.length; }
+    for (const part of centralParts) { out.set(part, pos); pos += part.length; }
+    out.set(eocd, pos);
+    return new Blob([out], { type: "application/zip" });
+  }
 
   // Initial Render Setup
   renderCategoryBar();
@@ -839,8 +1099,8 @@
     if (agent.autonomous) {
       agent.update(dt);
     } else {
-      let ix = 0;
-      let iz = 0;
+      let ix = touchVector[0];
+      let iz = -touchVector[1];
       if (keys.has("a") || keys.has("arrowleft")) ix -= 1;
       if (keys.has("d") || keys.has("arrowright")) ix += 1;
       if (keys.has("w") || keys.has("arrowup")) iz += 1;

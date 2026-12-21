@@ -1,6 +1,6 @@
 {
   "name": "my-atlas",
-  "version": "1.0.9",
+  "version": "1.0.10",
   "description": "Atlas turns ideas into a \"living visual second-brain\" world. \"Explore,\" \"connect,\" and \"follow\" the thread.",
   "bin": {
     "my-atlas": "cli.js"
@@ -20,5 +20,8 @@
   "license": "UNLICENSED",
   "engines": {
     "node": ">=18"
+  },
+  "scripts": {
+    "ship": "npm version patch && npm publish && git add . && git commit -m \"Release update\" && git push --follow-tags"
   }
 }

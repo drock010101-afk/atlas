@@ -33,6 +33,7 @@
       </div>
 
       <div class="hud-actions">
+        <button id="btn-mute" class="pill-btn" title="Mute audio" aria-label="Mute audio">🔊</button>
         <div class="view-switcher" role="group" aria-label="Camera View">
           <button id="btn-view-follow" class="pill-btn active" data-view="follow">Follow Atlas</button>
           <button id="btn-view-island" class="pill-btn" data-view="island">Island</button>
@@ -40,7 +41,7 @@
         </div>
         <button id="btn-add-node" class="pill-btn accent">+ Add Node</button>
         <button id="btn-open-shop" class="pill-btn">🛒 Market</button>
-        <a id="btn-download-app" class="pill-btn" href="/download" download="atlas-visual-second-brain.zip" style="text-decoration:none;">⬇ Download</a>
+        <button id="btn-download-app" class="pill-btn" type="button">⬇ Download</button>
         <button id="btn-settings" class="pill-btn" title="AI & World Settings">⚙</button>
       </div>
     </header>
@@ -86,7 +87,13 @@
             autocomplete="off"
           />
           <button type="submit" class="pill-btn small accent">Go</button>
+          <button type="button" id="btn-save-topic" class="pill-btn small">+ Save for Later</button>
         </form>
+
+        <details id="saved-topics" class="saved-topics">
+          <summary>Saved Topics</summary>
+          <div id="saved-topic-list"></div>
+        </details>
 
         <div class="journal-header">
           <div class="panel-tabs" role="tablist">
@@ -96,9 +103,19 @@
           <button id="btn-day-speed" class="link-mini" title="Cycle day/night speed">☀ Day Cycle</button>
         </div>
         <div id="agent-journal" class="agent-journal"></div>
-        <div id="agent-reports" class="agent-reports hidden"></div>
+        <div id="agent-reports" class="agent-reports hidden">
+          <div class="report-tools">
+            <input id="report-filter" type="search" placeholder="Filter reports, summaries, or quotes..." />
+            <button id="btn-export-reports" type="button" class="pill-btn small">Export Markdown (.md)</button>
+          </div>
+        </div>
       </div>
     </aside>
+
+    <div id="touch-controls" class="touch-controls hidden" aria-hidden="true">
+      <div id="touch-stick" class="touch-stick"><span></span></div>
+      <button id="touch-action" class="touch-action" type="button">X</button>
+    </div>
 
     <!-- Proximity Prompt (when near a station in Manual mode) -->
     <div id="proximity-banner" class="proximity-banner hidden">
@@ -238,6 +255,8 @@
           <div class="modal-footer" style="justify-content: space-between; flex-wrap: wrap;">
             <div style="display:flex; gap:8px;">
               <button type="button" id="btn-export-save" class="pill-btn">Export Save (.json)</button>
+              <button type="button" id="btn-import-save" class="pill-btn">Import Save (.json)</button>
+              <input id="import-save-input" type="file" accept=".json" hidden />
               <button type="button" id="btn-reset-world" class="pill-btn">Reset World Data</button>
             </div>
             <div style="display:flex; gap:8px;">

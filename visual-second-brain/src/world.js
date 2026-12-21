@@ -12,6 +12,21 @@
   function buildStaticRoomMeshes() {
     const m = [];
 
+    // True floating-island silhouette: tapered crags beneath the meadow,
+    // layered ledges, hanging roots, and nearby satellite rocks.
+    m.push({ geo: "cone", pos: [0, -3.15, 0], rot: [Math.PI, 0, 0], scale: [7.8, 3.1, 7.8], color: "#352419" });
+    m.push({ geo: "cone", pos: [0.8, -4.55, -0.4], rot: [Math.PI, 0, 0.12], scale: [4.5, 2.0, 4.2], color: "#24180f" });
+    m.push({ geo: "cone", pos: [-2.8, -2.7, 2.4], rot: [Math.PI, 0, 0.2], scale: [2.2, 2.0, 2.0], color: "#46301f" });
+    m.push({ geo: "cylinder", pos: [-9.0, -3.2, -1.8], scale: [1.15, 0.5, 1.15], color: "#3b291d" });
+    m.push({ geo: "sphere", pos: [-9.0, -2.55, -1.8], scale: [1.4, 0.55, 1.1], color: "#354b32" });
+    m.push({ geo: "cylinder", pos: [8.8, -4.4, 2.0], scale: [0.78, 0.42, 0.78], color: "#332319" });
+    m.push({ geo: "sphere", pos: [8.8, -3.95, 2.0], scale: [0.95, 0.38, 0.75], color: "#2f4930" });
+    for (let i = 0; i < 14; i++) {
+      const angle = i * 2.399;
+      const radius = 5.7 + (i % 3);
+      m.push({ geo: "cylinder", pos: [Math.cos(angle) * radius, -2.2 - (i % 4) * 0.32, Math.sin(angle) * radius], rot: [0.15, angle, 0.1], scale: [0.16, 1.1 + (i % 3) * 0.35, 0.16], color: i % 2 ? "#4a3020" : "#263d25" });
+    }
+
     // 1. Floating Grassy Island Meadow & Layered Earthen Underside (like Short 0:06 concept)
     m.push({ geo: "box", pos: [0, -0.58, 0], scale: [16.8, 0.5, 16.8], color: "#2d6a3e", specular: 0.06 });
     m.push({ geo: "box", pos: [0, -1.12, 0], scale: [15.4, 0.62, 15.4], color: "#6d4528", specular: 0.04 });
@@ -568,7 +583,7 @@
       });
 
       // 6. 3D Avatar + Purchased World Items & Companions
-      this._drawAvatar(time, agentMode);
+      this._drawAvatar(time, agentMode, owned);
       this._drawOwnedItems(time, owned);
 
       // 7. Translucent terrarium glass
@@ -579,6 +594,28 @@
       }
 
       // 8. Starfield in void
+      if (sunCycle < 0.48) {
+        const shooting = (time * 0.18) % 1;
+        this.engine.drawMesh({
+          geo: "box",
+          pos: [8 - shooting * 16, 8 - shooting * 3, -12],
+          rot: [0, 0, -0.35],
+          scale: [1.8 * (1 - shooting), 0.025, 0.025],
+          color: "#dff8ff",
+          emissive: [0.8, 0.9, 1],
+        });
+      }
+      for (let c = 0; c < 7; c++) {
+        const cx = -12 + c * 4 + Math.sin(time * 0.08 + c) * 1.2;
+        this.engine.drawMesh({
+          geo: "sphere",
+          pos: [cx, -5.8 + (c % 2) * 0.35, -5 + (c % 3)],
+          scale: [2.4 + (c % 2), 0.38, 1.2],
+          color: "#d8edf4",
+          emissive: [0.12, 0.18, 0.22],
+          alpha: 0.34,
+        });
+      }
       for (const st of this.stars) {
         const pulse = 0.55 + 0.45 * Math.sin(time * 1.3 + st.phase);
         this.engine.drawMesh({
@@ -743,7 +780,7 @@
       return nodeVisuals;
     }
 
-    _drawAvatar(time, agentMode) {
+    _drawAvatar(time, agentMode, owned = new Set()) {
       const [ax, ay, az] = this.avatar.pos;
       const ry = this.avatar.rotY;
       const swing = this.avatar.moving ? Math.sin(this.avatar.walkPhase) * 0.35 : 0;
@@ -772,12 +809,13 @@
       });
 
       // Torso (cozy dark jacket with subtle cyan pin)
+      const jacket = owned.has("atlas_stargazer") ? "#4c1d95" : owned.has("atlas_explorer") ? "#164e63" : "#1a1f2b";
       this.engine.drawMesh({
         geo: "cylinder",
         pos: rotPt(0, 0.84, 0),
         rot: [0, ry, 0],
         scale: [0.32, 0.48, 0.24],
-        color: "#1a1f2b",
+        color: jacket,
       });
       this.engine.drawMesh({
         geo: "sphere",
@@ -793,15 +831,25 @@
         pos: rotPt(-0.22, 0.82, -Math.sin(swing) * 0.08),
         rot: [actArm || -swing * 0.7, ry, 0.14],
         scale: [0.09, 0.42, 0.09],
-        color: "#1a1f2b",
+        color: jacket,
       });
       this.engine.drawMesh({
         geo: "cylinder",
         pos: rotPt(0.22, 0.82, Math.sin(swing) * 0.08),
         rot: [actArm ? -actArm * 0.8 : swing * 0.7, ry, -0.14],
         scale: [0.09, 0.42, 0.09],
-        color: "#1a1f2b",
+        color: jacket,
       });
+      if (agentMode === "researching") {
+        this.engine.drawMesh({
+          geo: "box",
+          pos: rotPt(0.16, 0.72, 0.22),
+          rot: [0.15, ry, 0.05],
+          scale: [0.28, 0.38, 0.035],
+          color: "#d8c7a5",
+          emissive: [0.12, 0.1, 0.06],
+        });
+      }
 
       // Head + Hair
       this.engine.drawMesh({
@@ -929,6 +977,19 @@
           color: "#fff7ed",
           emissive: [0.35, 0.25, 0.15],
         });
+      }
+      if (owned.has("cloud_owl")) {
+        const ox = this.avatar.pos[0] + Math.cos(time * 0.8) * 1.25;
+        const oz = this.avatar.pos[2] + Math.sin(time * 0.8) * 1.25;
+        const oy = (Math.abs(this.avatar.pos[0]) <= 4.35 && Math.abs(this.avatar.pos[2]) <= 4.35 ? 0 : -0.32) + 1.25 + Math.sin(time * 2) * 0.12;
+        this.engine.drawMesh({ geo: "sphere", pos: [ox, oy, oz], scale: [0.34, 0.48, 0.28], color: "#dbeafe", emissive: [0.25, 0.35, 0.55] });
+        this.engine.drawMesh({ geo: "sphere", pos: [ox, oy + 0.32, oz], scale: [0.28, 0.24, 0.24], color: "#93c5fd", emissive: [0.2, 0.3, 0.5] });
+      }
+      if (owned.has("lantern_wisp")) {
+        const wx = this.avatar.pos[0] + Math.cos(time * 1.4) * 0.9;
+        const wz = this.avatar.pos[2] + Math.sin(time * 1.4) * 0.9;
+        const wy = this.avatar.pos[1] + 1.1 + Math.sin(time * 3) * 0.18;
+        this.engine.drawMesh({ geo: "sphere", pos: [wx, wy, wz], scale: [0.18, 0.24, 0.18], color: "#ffd166", emissive: [1.0, 0.7, 0.2] });
       }
     }
   }
